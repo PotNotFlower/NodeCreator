@@ -460,6 +460,16 @@ class SequenceEditor:
             self.draw()
 
     def delete_selected(self, _event=None):
+        if self.selected_link:
+            key = self.selected_link
+            if key in self.links:
+                self.remember()
+                self.links.remove(key)
+                self.bends.pop(key, None)
+                self.link_anchors.pop(key, None)
+            self.selected_link = None
+            self.draw()
+            return "break"
         node_id = self.selected
         if node_id and self.nodes[node_id]["type"] in ("action", "loop"):
             self.remember()
