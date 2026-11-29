@@ -96,6 +96,7 @@ class SequenceEditor:
     def bind_history(self, widget):
         widget.bind("<Control-z>", self.undo)
         widget.bind("<Control-y>", self.redo)
+        widget.bind("<KeyPress>", self.history_shortcut, add="+")
 
     def history_shortcut(self, event):
         if event.state & 0x4:
