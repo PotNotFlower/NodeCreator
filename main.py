@@ -18,6 +18,7 @@ class SequenceEditor:
         self.nodes, self.links, self.seq = {}, [], 0
         self.selected = self.drag = self.pending = None
         self.selected_link, self.bends = None, {}
+        self.link_anchors, self.pending_anchor = {}, None
         self.undo_stack, self.redo_stack = [], []
         self.mouse_pos = None
         self.loading = False
@@ -87,7 +88,7 @@ class SequenceEditor:
 
     def state(self):
         return {"nodes": copy.deepcopy(self.nodes), "links": copy.deepcopy(self.links),
-                "bends": copy.deepcopy(self.bends), "seq": self.seq}
+                "bends": copy.deepcopy(self.bends), "anchors": copy.deepcopy(self.link_anchors), "seq": self.seq}
 
     def remember(self):
         state = self.state()
@@ -108,6 +109,7 @@ class SequenceEditor:
         self.nodes = copy.deepcopy(state["nodes"])
         self.links = copy.deepcopy(state["links"])
         self.bends = copy.deepcopy(state["bends"])
+        self.link_anchors = copy.deepcopy(state["anchors"])
         self.seq = state["seq"]
         if self.selected not in self.nodes: self.select(None)
         else: self.select(self.selected)
@@ -139,6 +141,7 @@ class SequenceEditor:
         previous_link = next(((a, p) for a, p, b in self.links if b == end), None)
         if end is not None and previous_link:
             previous, previous_port = previous_link
+            self.link_anchors.pop((previous, previous_port, end), None)
             self.links = [(a, p, b) for a, p, b in self.links if not (a == previous and b == end)]
             self.links.extend(((previous, previous_port, new_id), (new_id, "exit" if kind == "loop" else "next", end)))
         self.select(new_id)
@@ -154,6 +157,31 @@ class SequenceEditor:
         else: local = {"next": (NODE_W, 50)}
         outgoing = {p: self.transform(node, *point) for p, point in local.items()}
         return incoming, outgoing
+
+    def node_at(self, x, y):
+        for node in reversed(list(self.nodes.values())):
+            lx, ly = self.untransform(node, x, y)
+            if 0 <= lx <= NODE_W and 0 <= ly <= self.node_height(node): return node["id"]
+        return None
+
+    def edge_anchor(self, node_id, x, y):
+        node = self.nodes[node_id]
+        lx, ly = self.untransform(node, x, y)
+        h = self.node_height(node)
+        distances = [(abs(lx), (0, max(0, min(h, ly)))),
+                     (abs(NODE_W-lx), (NODE_W, max(0, min(h, ly)))),
+                     (abs(ly), (max(0, min(NODE_W, lx)), 0)),
+                     (abs(h-ly), (max(0, min(NODE_W, lx)), h))]
+        return min(distances, key=lambda item: item[0])[1]
+
+    def link_ends(self, source, port, target):
+        key = (source, port, target)
+        _, outputs = self.ports(self.nodes[source])
+        incoming, _ = self.ports(self.nodes[target])
+        saved = self.link_anchors.get(key, {})
+        start = self.transform(self.nodes[source], *saved["from"]) if saved.get("from") else outputs.get(port)
+        end = self.transform(self.nodes[target], *saved["to"]) if saved.get("to") else incoming
+        return start, end
 
     def node_height(self, node):
         return 112 if node["type"] == "loop" else 92
@@ -204,8 +232,7 @@ class SequenceEditor:
             for y in range(0, h, 24): c.create_oval(x, y, x+2, y+2, fill="#28303d", outline="")
         for source, port, target in self.links:
             if source in self.nodes and target in self.nodes:
-                _, outs = self.ports(self.nodes[source]); dest, _ = self.ports(self.nodes[target])
-                start, end = outs.get(port), dest
+                start, end = self.link_ends(source, port, target)
                 if start and end:
                     key = (source, port, target)
                     bends = self.bends.get(key, [])
@@ -215,8 +242,9 @@ class SequenceEditor:
                         for bend in bends:
                             c.create_polygon(bend[0], bend[1]-7, bend[0]+7, bend[1], bend[0], bend[1]+7, bend[0]-7, bend[1], fill="#f0b65a", outline=BG, width=2)
         if self.pending and self.mouse_pos:
-            _, outs = self.ports(self.nodes[self.pending[0]])
-            p = outs.get(self.pending[1])
+            source = self.nodes[self.pending[0]]
+            _, outs = self.ports(source)
+            p = self.transform(source, *self.pending_anchor) if self.pending_anchor else outs.get(self.pending[1])
             if p: c.create_line(*p, *self.mouse_pos, fill="#62d6b1", width=2, dash=(5, 4), arrow="last")
 
         for node in self.nodes.values():
@@ -247,7 +275,7 @@ class SequenceEditor:
                 c.create_line(*top, *handle, fill="#f0b65a", width=2, dash=(3, 3))
                 c.create_oval(handle[0]-8, handle[1]-8, handle[0]+8, handle[1]+8,
                               fill="#f0b65a", outline=BG, width=2)
-        c.create_text(14, h-16, text="ПКМ: тяните от выхода к входу · щёлкните по линии, чтобы добавить точку изгиба",
+        c.create_text(14, h-16, text="ПКМ: тяните от любого места блока к другому · щёлкните по линии для точки изгиба",
                       fill="#78869a", anchor="w", font=("Segoe UI", 9))
 
     def hit(self, x, y):
@@ -265,8 +293,7 @@ class SequenceEditor:
             if incoming and (incoming[0]-x)**2 + (incoming[1]-y)**2 < 220: return "in", node["id"]
         for source, port, target in self.links:
             if source not in self.nodes or target not in self.nodes: continue
-            _, outputs = self.ports(self.nodes[source]); end, _ = self.ports(self.nodes[target])
-            start = outputs.get(port)
+            start, end = self.link_ends(source, port, target)
             if not start or not end: continue
             key = (source, port, target)
             curve = self.connector_points(start, self.bends.get(key, []), end)
@@ -286,14 +313,15 @@ class SequenceEditor:
     def click(self, event):
         target = self.hit(event.x, event.y)
         if target and target[0] == "out":
-            self.pending = (target[1], target[2]); self.mouse_pos = (event.x, event.y); self.draw(); return
+            self.pending = (target[1], target[2]); self.pending_anchor = None
+            self.mouse_pos = (event.x, event.y); self.draw(); return
         if target and target[0] == "in": self.connect(target[1]); self.draw(); return
         if target and target[0] == "link":
             self.selected_link = target[1]
             source, port, dest = target[1]
-            _, outputs = self.ports(self.nodes[source]); end, _ = self.ports(self.nodes[dest])
+            start, end = self.link_ends(source, port, dest)
             points = self.bends.setdefault(target[1], [])
-            curve = self.connector_points(outputs[port], points, end)
+            curve = self.connector_points(start, points, end)
             segment = min(range(len(curve)), key=lambda i: self.segment_distance(event.x, event.y, curve[i], curve[min(i+1, len(curve)-1)]))
             insert_at = min(segment // 16, len(points))
             self.remember()
@@ -311,6 +339,7 @@ class SequenceEditor:
             self.drag = ("rotate", target[1])
             self.draw(); return
         self.pending = None
+        self.pending_anchor = None
         self.selected_link = None
         self.select(target[1] if target and target[0] == "node" else None)
         if target and target[0] == "node": self.remember()
@@ -319,8 +348,15 @@ class SequenceEditor:
 
     def right_click(self, event):
         target = self.hit(event.x, event.y)
-        if target and target[0] == "out":
-            self.pending = (target[1], target[2])
+        source = target[1] if target and target[0] == "out" else self.node_at(event.x, event.y)
+        if source in self.nodes:
+            _, outputs = self.ports(self.nodes[source])
+            port = target[2] if target and target[0] == "out" else ("body" if "body" in outputs else next(iter(outputs), None))
+        else:
+            port = None
+        if source in self.nodes and port:
+            self.pending = (source, port)
+            self.pending_anchor = None if target and target[0] == "out" else self.edge_anchor(source, event.x, event.y)
             self.mouse_pos = (event.x, event.y)
             self.right_connect = True
             self.draw()
@@ -341,25 +377,35 @@ class SequenceEditor:
             node["x"] += event.x-self.drag[1]; node["y"] += event.y-self.drag[2]
             self.drag = (node["id"], event.x, event.y); self.draw()
 
-    def connect(self, target):
+    def connect(self, target, target_anchor=None):
         if self.pending and self.pending[0] != target:
             source, port = self.pending
             if (source, port, target) in self.links:
                 self.pending = None
+                self.pending_anchor = None
                 return
             self.remember()
             removed = [link for link in self.links if (link[0] == source and link[1] == port) or
                        (link[2] == target and self.nodes[target]["type"] != "loop")]
             self.links = [link for link in self.links if link not in removed]
-            for a, p, b in removed: self.bends.pop((a, p, b), None)
-            self.links.append((source, port, target))
+            for a, p, b in removed:
+                self.bends.pop((a, p, b), None)
+                self.link_anchors.pop((a, p, b), None)
+            key = (source, port, target)
+            self.links.append(key)
+            if self.pending_anchor or target_anchor:
+                self.link_anchors[key] = {"from": self.pending_anchor, "to": target_anchor}
         self.pending = None
+        self.pending_anchor = None
 
     def release(self, event):
         target = self.hit(event.x, event.y)
         if getattr(self, "right_connect", False):
-            if target and target[0] == "in": self.connect(target[1])
+            target_id = self.node_at(event.x, event.y)
+            if target_id is not None and self.nodes[target_id]["type"] != "start":
+                self.connect(target_id, self.edge_anchor(target_id, event.x, event.y))
             self.pending = None
+            self.pending_anchor = None
             self.mouse_pos = None
             self.right_connect = False
         elif target and target[0] == "in": self.connect(target[1])
@@ -405,7 +451,9 @@ class SequenceEditor:
             self.nodes.pop(node_id)
             removed = [link for link in self.links if link[0] == node_id or link[2] == node_id]
             self.links = [link for link in self.links if link not in removed]
-            for a, p, b in removed: self.bends.pop((a, p, b), None)
+            for a, p, b in removed:
+                self.bends.pop((a, p, b), None)
+                self.link_anchors.pop((a, p, b), None)
             if incoming and outgoing: self.links.append((incoming[0], incoming[1], outgoing[1]))
             self.select(None); self.draw()
 
@@ -451,7 +499,9 @@ class SequenceEditor:
             with open(path, "w", encoding="utf-8") as file:
                 bends = [{"source": a, "port": p, "target": b, "point": point}
                          for (a, p, b), point in self.bends.items()]
-                json.dump({"nodes": list(self.nodes.values()), "links": self.links, "bends": bends},
+                anchors = [{"source": a, "port": p, "target": b, **points}
+                           for (a, p, b), points in self.link_anchors.items()]
+                json.dump({"nodes": list(self.nodes.values()), "links": self.links, "bends": bends, "anchors": anchors},
                           file, ensure_ascii=False, indent=2)
 
     def load(self):
@@ -469,6 +519,9 @@ class SequenceEditor:
                 points = item["point"]
                 if points and isinstance(points[0], (int, float)): points = [points]
                 self.bends[(item["source"], item["port"], item["target"])] = points
+            self.link_anchors = {(item["source"], item["port"], item["target"]):
+                                 {"from": item.get("from"), "to": item.get("to")}
+                                 for item in data.get("anchors", [])}
             self.selected_link = None
             self.undo_stack.clear(); self.redo_stack.clear()
             self.select(None); self.draw()
