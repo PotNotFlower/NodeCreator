@@ -283,8 +283,14 @@ class SequenceEditor:
                        node.get("description", "") or {"start": "Начало цепочки", "action": "Добавьте описание", "end": "Конец цепочки"}[kind])
             summary_pos = self.transform(node, NODE_W/2, 76 if kind == "loop" else 60)
             c.create_text(*summary_pos, text=summary[:28], fill="#aab5c5", anchor="center", angle=-node.get("rotation", 0), font=("Segoe UI", 9))
-            _, outputs = self.ports(node)
+            incoming, outputs = self.ports(node)
+            if kind == "loop":
+                if incoming:
+                    c.create_oval(incoming[0]-7, incoming[1]-7, incoming[0]+7, incoming[1]+7,
+                                  fill="#f0b65a", outline=BG, width=2)
             for port, (px, py) in outputs.items():
+                if kind == "loop":
+                    c.create_oval(px-7, py-7, px+7, py+7, fill="#62d6b1", outline=BG, width=2)
                 if kind == "loop": c.create_text(px-14, py, text="тело" if port == "body" else "выход", fill="#aab5c5", anchor="e", font=("Segoe UI", 8))
             if node["id"] == self.selected:
                 top = self.transform(node, NODE_W/2, 0)
