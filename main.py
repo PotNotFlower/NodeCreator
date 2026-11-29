@@ -79,6 +79,7 @@ class SequenceEditor:
         root.bind("<Delete>", self.delete_selected)
         root.bind_all("<Control-z>", self.undo)
         root.bind_all("<Control-y>", self.redo)
+        root.bind_all("<KeyPress>", self.history_shortcut, add="+")
         start = self.add_node("start", "Старт", 90, 210)
         action = self.add_node("action", "Действие", 370, 210)
         end = self.add_node("end", "Финиш", 650, 210)
@@ -95,6 +96,11 @@ class SequenceEditor:
     def bind_history(self, widget):
         widget.bind("<Control-z>", self.undo)
         widget.bind("<Control-y>", self.redo)
+
+    def history_shortcut(self, event):
+        if event.state & 0x4:
+            if event.keysym.lower() == "z": return self.undo(event)
+            if event.keysym.lower() == "y": return self.redo(event)
 
     def state(self):
         return {"nodes": copy.deepcopy(self.nodes), "links": copy.deepcopy(self.links),
