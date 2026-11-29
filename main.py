@@ -18,6 +18,7 @@ class SequenceEditor:
         self.nodes, self.links, self.seq = {}, [], 0
         self.selected = self.drag = self.pending = None
         self.right_connect = False
+        self.left_connect = False
         self.selected_link, self.bends = None, {}
         self.link_anchors, self.pending_anchor = {}, None
         self.undo_stack, self.redo_stack = [], []
@@ -292,7 +293,7 @@ class SequenceEditor:
                 c.create_line(*top, *handle, fill="#f0b65a", width=2, dash=(3, 3))
                 c.create_oval(handle[0]-8, handle[1]-8, handle[0]+8, handle[1]+8,
                               fill="#f0b65a", outline=BG, width=2)
-        c.create_text(14, h-16, text="ПКМ: тяните от любого места блока к другому · щёлкните по линии для точки изгиба",
+        c.create_text(14, h-16, text="ЛКМ: тяните от блока к блоку · Shift+ЛКМ: переместить блок · щелчок по линии: точка изгиба",
                       fill="#78869a", anchor="w", font=("Segoe UI", 9))
 
     def hit(self, x, y):
@@ -331,6 +332,7 @@ class SequenceEditor:
         target = self.hit(event.x, event.y)
         if target and target[0] == "out":
             self.pending = (target[1], target[2]); self.pending_anchor = None
+            self.left_connect = True
             self.mouse_pos = (event.x, event.y); self.draw(); return
         if target and target[0] == "in": self.connect(target[1]); self.draw(); return
         if target and target[0] == "link":
@@ -355,12 +357,28 @@ class SequenceEditor:
             self.remember()
             self.drag = ("rotate", target[1])
             self.draw(); return
-        self.pending = None
-        self.pending_anchor = None
         self.selected_link = None
-        self.select(target[1] if target and target[0] == "node" else None)
-        if target and target[0] == "node": self.remember()
-        self.drag = (target[1], event.x, event.y) if target and target[0] == "node" else None
+        node_id = self.node_at(event.x, event.y)
+        if node_id is not None and self.nodes[node_id]["type"] != "end":
+            if event.state & 0x1:
+                self.pending = self.pending_anchor = None
+                self.left_connect = False
+                self.select(node_id)
+                self.remember()
+                self.drag = (node_id, event.x, event.y)
+            else:
+                _, outputs = self.ports(self.nodes[node_id])
+                port = "body" if "body" in outputs else next(iter(outputs), None)
+                self.pending = (node_id, port)
+                self.pending_anchor = self.edge_anchor(node_id, event.x, event.y)
+                self.left_connect = True
+                self.select(node_id)
+                self.drag = None
+        else:
+            self.pending = self.pending_anchor = None
+            self.left_connect = False
+            self.select(node_id if target and target[0] == "node" else None)
+            self.drag = None
         self.draw()
 
     def right_click(self, event):
@@ -426,6 +444,15 @@ class SequenceEditor:
             self.pending_anchor = None
             self.mouse_pos = None
             self.right_connect = False
+        elif self.left_connect:
+            target_id = self.node_at(event.x, event.y)
+            if target_id is not None and self.nodes[target_id]["type"] != "start":
+                self.connect(target_id, self.edge_anchor(target_id, event.x, event.y))
+            else:
+                self.pending = None
+                self.pending_anchor = None
+            self.mouse_pos = None
+            self.left_connect = False
         elif target and target[0] == "in": self.connect(target[1])
         self.drag = None; self.draw()
 
