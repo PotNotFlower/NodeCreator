@@ -1,12 +1,28 @@
 import json
 import math
 import copy
+import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
 
 BG, PANEL, NODE, TEXT = "#10131a", "#191e28", "#202735", "#eef3fb"
 NODE_W = 210
+
+
+def set_dark_title_bar(window):
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        enabled = ctypes.c_int(1)
+        for attribute in (20, 19):
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(enabled), ctypes.sizeof(enabled)) == 0:
+                break
+    except (AttributeError, OSError):
+        pass
 
 
 class SequenceEditor:
@@ -574,5 +590,6 @@ class SequenceEditor:
 
 if __name__ == "__main__":
     root = tk.Tk()
+    root.after(100, lambda: set_dark_title_bar(root))
     SequenceEditor(root)
     root.mainloop()
