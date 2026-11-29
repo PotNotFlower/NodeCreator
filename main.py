@@ -17,6 +17,7 @@ class SequenceEditor:
         root.configure(bg=BG)
         self.nodes, self.links, self.seq = {}, [], 0
         self.selected = self.drag = self.pending = None
+        self.right_connect = False
         self.selected_link, self.bends = None, {}
         self.link_anchors, self.pending_anchor = {}, None
         self.undo_stack, self.redo_stack = [], []
@@ -366,10 +367,11 @@ class SequenceEditor:
 
     def right_click(self, event):
         target = self.hit(event.x, event.y)
-        source = target[1] if target and target[0] == "out" else self.node_at(event.x, event.y)
+        source = self.node_at(event.x, event.y)
         if source in self.nodes:
             _, outputs = self.ports(self.nodes[source])
-            port = target[2] if target and target[0] == "out" else ("body" if "body" in outputs else next(iter(outputs), None))
+            port = (target[2] if target and target[0] == "out" and target[1] == source
+                    else "body" if "body" in outputs else next(iter(outputs), None))
         else:
             port = None
         if source in self.nodes and port:
