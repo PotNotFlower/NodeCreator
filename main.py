@@ -100,8 +100,9 @@ class SequenceEditor:
 
     def history_shortcut(self, event):
         if event.state & 0x4:
-            if event.keysym.lower() == "z": return self.undo(event)
-            if event.keysym.lower() == "y": return self.redo(event)
+            key = event.keysym.lower()
+            if event.keycode == 90 or key in ("z", "cyrillic_ya"): return self.undo(event)
+            if event.keycode == 89 or key in ("y", "cyrillic_en"): return self.redo(event)
 
     def state(self):
         return {"nodes": copy.deepcopy(self.nodes), "links": copy.deepcopy(self.links),
@@ -117,8 +118,8 @@ class SequenceEditor:
     def remember_key(self, event):
         key = event.keysym
         if event.state & 0x4:
-            if key.lower() not in ("v", "x"): return
-        elif key not in ("BackSpace", "Delete", "Return", "KP_Enter", "space") and len(key) != 1:
+            if event.keycode not in (86, 88) and key.lower() not in ("v", "x", "cyrillic_che", "cyrillic_em"): return
+        elif key not in ("BackSpace", "Delete", "Return", "KP_Enter", "space") and not (event.char and event.char.isprintable()):
             return
         self.remember()
 
