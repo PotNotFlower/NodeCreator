@@ -49,12 +49,14 @@ class SequenceEditor:
                                insertbackground=TEXT, relief="flat")
         title_entry.pack(fill="x", pady=(5, 14), ipady=7)
         title_entry.bind("<KeyPress>", self.remember_key)
+        self.bind_history(title_entry)
         tk.Label(self.editor, text="Описание", fg="#aab5c5", bg=PANEL).pack(anchor="w")
         self.description = tk.Text(self.editor, height=7, wrap="word", bg="#10151e", fg=TEXT,
                                    insertbackground=TEXT, relief="flat", padx=8, pady=8)
         self.description.pack(fill="x", pady=(5, 14))
         self.description.bind("<KeyRelease>", self.update_description)
         self.description.bind("<KeyPress>", self.remember_key)
+        self.bind_history(self.description)
         self.count_label = tk.Label(self.editor, text="Повторить раз", fg="#aab5c5", bg=PANEL)
         self.count_var = tk.StringVar(value="3")
         self.count_var.trace_add("write", self.update_count)
@@ -62,6 +64,7 @@ class SequenceEditor:
                                       bg="#10151e", fg=TEXT, insertbackground=TEXT, relief="flat")
         self.count_input.bind("<KeyPress>", self.remember_key)
         self.count_input.bind("<ButtonPress-1>", lambda _e: self.remember())
+        self.bind_history(self.count_input)
         self.help = tk.Label(self.editor, text="Ctrl+Z — отменить · Ctrl+Y — повторить.",
                              fg="#78869a", bg=PANEL, wraplength=230, justify="left")
         self.help.pack(anchor="w", pady=(8, 0))
@@ -72,6 +75,7 @@ class SequenceEditor:
         self.canvas.bind("<B3-Motion>", self.move)
         self.canvas.bind("<ButtonRelease-1>", self.release)
         self.canvas.bind("<ButtonRelease-3>", self.release)
+        self.bind_history(self.canvas)
         root.bind("<Delete>", self.delete_selected)
         root.bind_all("<Control-z>", self.undo)
         root.bind_all("<Control-y>", self.redo)
@@ -82,9 +86,15 @@ class SequenceEditor:
         self.draw()
 
     def button(self, parent, label, command, color="#293344"):
-        return tk.Button(parent, text=label, command=command, bg=color, fg=TEXT,
-                         activebackground="#3b4960", activeforeground=TEXT,
-                         relief="flat", padx=10, pady=7)
+        button = tk.Button(parent, text=label, command=command, bg=color, fg=TEXT,
+                           activebackground="#3b4960", activeforeground=TEXT,
+                           relief="flat", padx=10, pady=7)
+        self.bind_history(button)
+        return button
+
+    def bind_history(self, widget):
+        widget.bind("<Control-z>", self.undo)
+        widget.bind("<Control-y>", self.redo)
 
     def state(self):
         return {"nodes": copy.deepcopy(self.nodes), "links": copy.deepcopy(self.links),
